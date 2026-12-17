@@ -133,7 +133,7 @@ function validate(d){
  ok(d&&d.version===1&&[5,10,15,20,30,60].includes(d.size)&&Number.isInteger(d.b)&&d.b>=1&&d.b<=Math.min(59,allB.length)&&Array.isArray(d.events))
  const ids=new Set()
  const events=d.events.map(e=>{
-  ok(e&&byId.has(e.id)&&validChoice(e.choice)&&typeof e.unsure==='boolean'&&Number.isSafeInteger(e.t)&&e.t>0&&e.t<=Date.now()+DAY&&Object.hasOwn(names,e.mode)&&typeof e.mode==='string'&&typeof e.uid==='string'&&/^[a-z0-9-]{8,80}$/.test(e.uid)&&!ids.has(e.uid))
+  ok(e&&byId.has(e.id)&&(e.choice===null||validChoice(e.choice))&&typeof e.unsure==='boolean'&&Number.isSafeInteger(e.t)&&e.t>0&&e.t<=Date.now()+DAY&&Object.hasOwn(names,e.mode)&&typeof e.mode==='string'&&typeof e.uid==='string'&&/^[a-z0-9-]{8,80}$/.test(e.uid)&&!ids.has(e.uid))
   ids.add(e.uid)
   return {uid:e.uid,t:e.t,id:e.id,choice:e.choice,unsure:e.unsure,mode:e.mode}
  }).sort((a,b)=>a.t-b.t)
@@ -287,10 +287,10 @@ function quiz(){
  let body=''
  if(!s.show){
   body=`${meta}<h1 class="question">${esc(q.question)}</h1><div class="choices">${s.order.map((j,i)=>btn('pick:'+j,`<span class="letter">${letter(i)}</span><span>${esc(q.choices[j])}</span>`,'option',`aria-pressed="${s.choice===j}"`)).join('')}</div>
-  <div class="between top"><label class="check"><input type="checkbox" id="unsure" ${s.unsure?'checked':''}>自信なし</label>${btn('answer','回答する','primary',s.choice===null?'disabled':'')}</div>`
+  <div class="between top"><label class="check"><input type="checkbox" id="unsure" ${s.unsure?'checked':''}>自信なし</label><div class="flex">${btn('reveal','解答を見る','flat')}${btn('answer','回答する','primary',s.choice===null?'disabled':'')}</div></div>`
  }else{
-  const right=q.answer===s.choice
-  body=`<div class="box ${right?'':'bad'}">${title(`<span class="${right?'green':'red'}">${right?'正解':'不正解'}</span>`,`<strong>正解は ${letter(s.order.indexOf(q.answer))}</strong>`)}
+  const right=q.answer===s.choice,skip=s.choice===null
+  body=`<div class="box ${right?'':'bad'}">${title(`<span class="${right?'green':'red'}">${right?'正解':skip?'わからない':'不正解'}</span>`,`<strong>正解は ${letter(s.order.indexOf(q.answer))}</strong>`)}
   <h3 class="top">${esc(q.choices[q.answer])}</h3><p>${esc(q.explanations[q.answer])}</p></div>
   <div class="tip top"><b>覚え方</b>${esc(q.tip)}</div>
   <div class="between top"><label class="check"><input type="checkbox" id="unsure" ${s.unsure?'checked':''}>自信なし</label>${next}</div>
@@ -304,6 +304,14 @@ function answer(){
  const s=db.session
  if(s.choice===null||s.show||s.finished||expire())return
  const e={id:current().id,t:Date.now(),uid:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),mode:s.mode,choice:s.choice,unsure:s.unsure}
+ s.done.push(e.uid);s.show=true;db.events.push(e)
+ save();visit('quiz')
+}
+function reveal(){
+ const s=db.session
+ if(s.show||s.finished||expire())return
+ s.choice=null;s.unsure=true
+ const e={id:current().id,t:Date.now(),uid:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),mode:s.mode,choice:null,unsure:true}
  s.done.push(e.uid);s.show=true;db.events.push(e)
  save();visit('quiz')
 }
@@ -414,7 +422,7 @@ function about(){
  return `<div class="narrow stack">${title('この問題集について',back())}${panel(`<h2>情報セキュリティマネジメント試験</h2>
  <p class="top">IPA「情報セキュリティマネジメント試験 シラバス」Ver.4.1 (2025年4月) と公式の出題内容を参照した独自問題集です。科目A ${allA.length}問と科目B ${allB.length}問を収録しています。IPAの過去問は収録していません。</p>
  <p class="top">2027年度から新試験制度が予定され、2026年9月30日にSGシラバス案 Ver.0.1 が公開されました。</p><hr>
- <h3>学習と復習</h3><p>選択肢は選び直せます。「回答する」で確定します。迷ったら「自信なし」を付けると、正解でも復習できます。誤答や自信のない問題を優先し、自信を持って正解すると次の復習の目安を2、4、7、14、30日と延ばします。</p>
+ <h3>学習と復習</h3><p>選択肢は選び直せます。「回答する」で確定します。迷ったら「自信なし」を付けると、正解でも復習できます。全くわからない時は「解答を見る」で当てずに解説へ進めます。この問題は不正解として記録し、「間違えた問題」と「自信なし」の両方で復習に出ます。誤答や自信のない問題を優先し、自信を持って正解すると次の復習の目安を2、4、7、14、30日と延ばします。</p>
  <p class="top">本試験は科目Aが四肢択一、科目Bが多肢選択式です。この問題集はどちらも四択で、科目Bは事例形式です。模試は120分で60問です。練習用の正答率とIRTの評価点は別の指標です。</p><hr>
  <h3>記録の持ち運び</h3><p>「設定」で「記録を書き出す」を押してJSONファイルを保存します。別端末の「記録を読み込む」から選び、件数を見て「統合する」を押してください。日付は日本時間で集計します。</p><div class="top">${go('settings','設定を開く')}</div>`)}</div>`
 }
@@ -469,6 +477,7 @@ document.addEventListener('click',event=>{
   document.querySelectorAll('.option').forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
   document.querySelector('[data-act=answer]').disabled=false;save();break
  case 'answer':answer();break
+ case 'reveal':reveal();break
  case 'next':next();break
  case 'field':
   filter=value.split('_')[0];sub=value.includes('_')?value:'';visit('fields');break
